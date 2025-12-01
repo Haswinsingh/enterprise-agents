@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>CRR-G MVP — Gemini + Google CSE</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; max-width: 900px; }
+    #log { height: 220px; overflow:auto; background:#f6f6f6; padding:8px; border:1px solid #ddd; }
+    .progress { display:flex; gap:8px; margin: 8px 0; }
+    .prog { padding:6px 10px; border-radius:6px; background:#eee; }
+    .prog.running { background: #ffecb3; }
+    .prog.complete { background: #c8e6c9; }
+  </style>
+</head>
+<body>
+  <h1>CRR-G MVP — Gemini + Google CSE</h1>
+  <p>Enter a research topic, click <b>Start</b>. The app will run Planner → Researcher → Synthesizer sequentially.</p>
+
+  <div>
+    <input id="topic" style="width:70%" placeholder="e.g., Impact of renewable energy on grids"/>
+    <button id="start">Start</button>
+    <button id="stop">Stop</button>
+    <button id="download">Download Report (zip)</button>
+  </div>
+
+  <h3>Progress</h3>
+  <div class="progress" id="progress"></div>
+
+  <h3>Live Log</h3>
+  <div id="log"></div>
+
+  <h3>Result</h3>
+  <pre id="result" style="background:#fff6e6;padding:12px;border:1px solid #eee;min-height:80px;"></pre>
+
+  <script>
+    const startBtn = document.getElementById('start');
+    const stopBtn = document.getElementById('stop');
+    const downloadBtn = document.getElementById('download');
+    const topicInput = document.getElementById('topic');
+    const logBox = document.getElementById('log');
+    const progBox = document.getElementById('progress');
+    const resultBox = document.getElementById('result');
+
+    startBtn.onclick = async () => {
+      const topic = topicInput.value.trim();
+      if(!topic) { alert('enter topic'); return; }
+      await fetch('/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({topic})});
+      pollStatus();
+    };
+    stopBtn.onclick = async () => {
+      await fetch('/stop', {method:'POST'});
+    };
+    downloadBtn.onclick = async () => {
+      const resp = await fetch('/download');
+      if(resp.status === 200){
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download='crr_g_report.zip'; document.body.appendChild(a); a.click(); a.remove();
+      } else {
+        const j = await resp.json();
+        alert(j.error || 'no report yet');
+      }
+    };
+
+    let polling = false;
+    async function pollStatus(){
+      if(polling) return;
+      polling = true;
+      while(true){
+        const r = await fetch('/status');
+        const j = await r.json();
+        // update progress
+        progBox.innerHTML = '';
+        j.progress.forEach(p=>{
+          const el = document.createElement('div');
+          el.className = 'prog ' + (p.state==='Running'?'running':(p.state==='Complete'?'complete':''));
+          el.textContent = p.name + ': ' + p.state;
+          progBox.appendChild(el);
+        });
+        // logs
+        logBox.innerHTML = j.logs.map(l=>'<div>'+l+'</div>').join('');
+        logBox.scrollTop = logBox.scrollHeight;
+        // result
+        resultBox.textContent = j.result || '';
+        if(j.status==='complete' || j.status==='stopped') { polling=false; break; }
+        await new Promise(r=>setTimeout(r, 1000));
+      }
+    }
+  </script>
+</body>
+</html>
